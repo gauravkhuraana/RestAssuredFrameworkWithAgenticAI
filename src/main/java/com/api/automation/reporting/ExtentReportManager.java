@@ -16,16 +16,16 @@ import java.time.format.DateTimeFormatter;
  */
 public class ExtentReportManager {
     private static final Logger logger = LoggerFactory.getLogger(ExtentReportManager.class);
-    private static ExtentReports extent;
+    private static volatile ExtentReports extent;
     private static ThreadLocal<ExtentTest> test = new ThreadLocal<>();
     
-    private static final String REPORT_DIR = "test-output/extent-reports";
+    private static final String REPORT_DIR = System.getProperty("extent.report.dir", "test-output/extent-reports");
     private static final String REPORT_NAME = "API-Test-Report";
 
     /**
      * Initialize Extent Reports
      */
-    public static void initReports() {
+    public static synchronized void initReports() {
         if (extent == null) {
             createReportDirectory();
             String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"));
@@ -77,6 +77,9 @@ public class ExtentReportManager {
      * Create a new test
      */
     public static ExtentTest createTest(String testName) {
+        if (extent == null) {
+            initReports();
+        }
         ExtentTest extentTest = extent.createTest(testName);
         test.set(extentTest);
         logger.debug("Created test: {}", testName);
@@ -87,6 +90,9 @@ public class ExtentReportManager {
      * Create a new test with description
      */
     public static ExtentTest createTest(String testName, String description) {
+        if (extent == null) {
+            initReports();
+        }
         ExtentTest extentTest = extent.createTest(testName, description);
         test.set(extentTest);
         logger.debug("Created test: {} with description: {}", testName, description);
@@ -211,7 +217,7 @@ public class ExtentReportManager {
     /**
      * Flush reports
      */
-    public static void flushReports() {
+    public static synchronized void flushReports() {
         if (extent != null) {
             extent.flush();
             logger.info("Extent Reports flushed");

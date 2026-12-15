@@ -1,0 +1,6 @@
+# Copy to src/main/resources/config/local.properties (or src/test/resources/config/local.properties).
+# local.properties is git-ignored and overrides the environment file on your machine only.
+# base.url=http://localhost:8080
+# http.log.all=true
+# auth.type=bearer
+# auth.token=my-local-token

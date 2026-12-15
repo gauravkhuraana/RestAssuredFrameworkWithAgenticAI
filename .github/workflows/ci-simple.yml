@@ -35,10 +35,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Fast, offline framework checks on every supported Java LTS (no network, no secrets)
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['17', '21', '25']
+    steps:
+    - uses: actions/checkout@v4
+    - name: Set up JDK ${{ matrix.java }}
+      uses: actions/setup-java@v4
+      with:
+        java-version: ${{ matrix.java }}
+        distribution: 'temurin'
+        cache: maven
+    - name: Build and run unit tests
+      run: mvn -B -ntp test -Punit
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    
+
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
@@ -48,13 +67,7 @@ jobs:
       with:
         java-version: '17'
         distribution: 'temurin'
-
-    - name: Cache Maven dependencies
-      uses: actions/cache@v4
-      with:
-        path: ~/.m2
-        key: ${{ runner.os }}-m2-${{ hashFiles('**/pom.xml') }}
-        restore-keys: ${{ runner.os }}-m2
+        cache: maven
 
     - name: Run API Tests
       run: |
@@ -79,7 +92,22 @@ jobs:
         $MVN_CMD || true  # Continue even if tests fail to generate reports
       env:
         MAVEN_OPTS: "-Xmx2048m -Xms512m"
+        # Environment-specific values come from CI secrets/vars, e.g. BILLPAY_API_KEY, QA_BASE_URL
+        BILLPAY_API_KEY: ${{ secrets.BILLPAY_API_KEY }}
       continue-on-error: true
+
+    # Groups failures, classifies them, and (if the ANTHROPIC_API_KEY secret is set) asks Claude
+    # for root causes. Without the secret it still runs, using heuristics only.
+    - name: AI failure triage
+      if: always()
+      run: |
+        mvn -B -q -ntp compile exec:java -Dexec.args="triage" || echo "Triage could not run"
+        if [ -f target/ai-triage/failure-analysis.md ]; then
+          echo "" >> $GITHUB_STEP_SUMMARY
+          cat target/ai-triage/failure-analysis.md >> $GITHUB_STEP_SUMMARY
+        fi
+      env:
+        ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 
     - name: Display Test Results
       if: always()
@@ -235,6 +263,7 @@ jobs:
         name: test-results
         path: |
           target/surefire-reports/
+          target/ai-triage/
           test-output/
           logs/
         retention-days: 5

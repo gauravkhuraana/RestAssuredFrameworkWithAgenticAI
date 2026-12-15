@@ -1,5 +1,6 @@
 package com.api.automation.models.billpay;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.api.automation.models.billpay.enums.BillerCategory;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -18,6 +19,7 @@ import java.util.List;
 @NoArgsConstructor
 @AllArgsConstructor
 @JsonInclude(JsonInclude.Include.NON_NULL)
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class BillerInput {
 
     @JsonProperty("name")

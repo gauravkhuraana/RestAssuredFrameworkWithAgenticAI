@@ -1,91 +1,140 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
          http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>com.api.automation</groupId>
     <artifactId>rest-assured-framework</artifactId>
-    <version>1.0.0</version>
+    <version>2.0.0-SNAPSHOT</version>
     <packaging>jar</packaging>
 
-        <name>Rest Assured API Automation Framework</name>
-    <description>Modern, scalable API automation framework using Rest Assured and JUnit</description>
+    <name>Rest Assured API Automation Framework (Agentic AI)</name>
+    <description>Scalable, reusable API automation framework using REST Assured and JUnit,
+        with optional AI features (test generation, failure triage, test data) powered by Claude.</description>
 
     <properties>
-        <maven.compiler.source>17</maven.compiler.source>
-        <maven.compiler.target>17</maven.compiler.target>
+        <!-- Java 17 is the minimum. The framework also builds and runs on newer LTS releases. -->
+        <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        
-        <!-- Dependencies Versions -->
-        <rest-assured.version>5.3.0</rest-assured.version>
-        <junit.version>5.10.0</junit.version>
-        <jackson.version>2.15.2</jackson.version>
-        <gson.version>2.10.1</gson.version>
-        <log4j.version>2.20.0</log4j.version>
-        <slf4j.version>2.0.7</slf4j.version>
-        <extent-reports.version>5.0.9</extent-reports.version>
-        <allure.version>2.24.0</allure.version>
-        <apache-poi.version>5.2.3</apache-poi.version>
-        <commons-csv.version>1.10.0</commons-csv.version>
-        <testcontainers.version>1.19.0</testcontainers.version>
-        <yaml.version>2.0</yaml.version>
-        <maven-surefire.version>3.1.2</maven-surefire.version>
-        <maven-failsafe.version>3.1.2</maven-failsafe.version>
-        
-        <!-- Test Configuration -->
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+
+        <!-- Library versions (latest stable on Maven Central, checked 2026-12-15) -->
+        <rest-assured.version>7.0.0</rest-assured.version>
+        <junit.version>6.1.3</junit.version>
+        <jackson.version>2.23.1</jackson.version>
+        <gson.version>2.15.0</gson.version>
+        <log4j.version>2.26.1</log4j.version>
+        <slf4j.version>2.0.20</slf4j.version>
+        <extent-reports.version>5.1.2</extent-reports.version>
+        <allure.version>3.2.0</allure.version>
+        <allure-commandline.version>2.46.2</allure-commandline.version>
+        <apache-poi.version>6.0.1</apache-poi.version>
+        <commons-csv.version>1.14.1</commons-csv.version>
+        <swagger-parser.version>2.1.49</swagger-parser.version>
+        <lombok.version>1.18.48</lombok.version>
+        <assertj.version>3.27.7</assertj.version>
+        <anthropic-java.version>3.22.0</anthropic-java.version>
+
+        <!-- Plugin versions -->
+        <maven-compiler.version>3.16.0</maven-compiler.version>
+        <maven-surefire.version>3.7.0</maven-surefire.version>
+        <maven-failsafe.version>3.7.0</maven-failsafe.version>
+        <maven-enforcer.version>3.7.0</maven-enforcer.version>
+        <allure-maven.version>3.2.0</allure-maven.version>
+        <exec-maven.version>3.8.0</exec-maven.version>
+        <versions-maven.version>2.26.0</versions-maven.version>
+
+        <!-- Test execution defaults (override with -Dname=value) -->
         <env>dev</env>
         <suite>all</suite>
+        <!-- JUnit tag expression, e.g. -Dgroups=smoke or -Dgroups="unit | smoke". Empty = run everything. -->
+        <groups></groups>
+        <excludedGroups></excludedGroups>
+        <!-- JUnit parallelism: number of worker threads. -->
         <parallel.threads>4</parallel.threads>
     </properties>
 
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.junit</groupId>
+                <artifactId>junit-bom</artifactId>
+                <version>${junit.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>com.fasterxml.jackson</groupId>
+                <artifactId>jackson-bom</artifactId>
+                <version>${jackson.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.logging.log4j</groupId>
+                <artifactId>log4j-bom</artifactId>
+                <version>${log4j.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>io.qameta.allure</groupId>
+                <artifactId>allure-bom</artifactId>
+                <version>${allure.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
     <dependencies>
-        <!-- Rest Assured -->
+        <!-- REST Assured -->
         <dependency>
             <groupId>io.rest-assured</groupId>
             <artifactId>rest-assured</artifactId>
             <version>${rest-assured.version}</version>
         </dependency>
-        
         <dependency>
             <groupId>io.rest-assured</groupId>
             <artifactId>json-schema-validator</artifactId>
             <version>${rest-assured.version}</version>
         </dependency>
-        
         <dependency>
             <groupId>io.rest-assured</groupId>
             <artifactId>json-path</artifactId>
             <version>${rest-assured.version}</version>
         </dependency>
 
-        <!-- JUnit 5 -->
+        <!-- JUnit (versions from junit-bom). Compile scope so framework base classes in src/main can use them. -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
-            <version>${junit.version}</version>
         </dependency>
-        
         <dependency>
             <groupId>org.junit.platform</groupId>
             <artifactId>junit-platform-suite</artifactId>
-            <version>1.10.0</version>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <version>${assertj.version}</version>
         </dependency>
 
-        <!-- JSON Processing -->
+        <!-- JSON / YAML -->
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
-            <version>${jackson.version}</version>
         </dependency>
-        
+        <dependency>
+            <groupId>com.fasterxml.jackson.datatype</groupId>
+            <artifactId>jackson-datatype-jsr310</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.dataformat</groupId>
             <artifactId>jackson-dataformat-yaml</artifactId>
-            <version>${jackson.version}</version>
         </dependency>
-        
         <dependency>
             <groupId>com.google.code.gson</groupId>
             <artifactId>gson</artifactId>
@@ -94,21 +143,17 @@
 
         <!-- Logging -->
         <dependency>
-            <groupId>org.apache.logging.log4j</groupId>
-            <artifactId>log4j-core</artifactId>
-            <version>${log4j.version}</version>
-        </dependency>
-        
-        <dependency>
-            <groupId>org.apache.logging.log4j</groupId>
-            <artifactId>log4j-slf4j2-impl</artifactId>
-            <version>${log4j.version}</version>
-        </dependency>
-        
-        <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
             <version>${slf4j.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-slf4j2-impl</artifactId>
         </dependency>
 
         <!-- Reporting -->
@@ -123,140 +168,147 @@
                 </exclusion>
             </exclusions>
         </dependency>
-        
+        <!-- Allure 3: allure-junit-platform replaces the old allure-junit5 module -->
         <dependency>
             <groupId>io.qameta.allure</groupId>
-            <artifactId>allure-junit5</artifactId>
-            <version>${allure.version}</version>
+            <artifactId>allure-junit-platform</artifactId>
         </dependency>
-        
         <dependency>
             <groupId>io.qameta.allure</groupId>
             <artifactId>allure-rest-assured</artifactId>
-            <version>${allure.version}</version>
         </dependency>
 
-        <!-- Data Processing -->
+        <!-- Test data (CSV / Excel) -->
         <dependency>
             <groupId>org.apache.poi</groupId>
             <artifactId>poi-ooxml</artifactId>
             <version>${apache-poi.version}</version>
         </dependency>
-        
         <dependency>
             <groupId>org.apache.commons</groupId>
             <artifactId>commons-csv</artifactId>
             <version>${commons-csv.version}</version>
         </dependency>
 
-        <!-- YAML Support -->
-        <dependency>
-            <groupId>org.yaml</groupId>
-            <artifactId>snakeyaml</artifactId>
-            <version>${yaml.version}</version>
-        </dependency>
-
-        <!-- TestContainers (Optional for Docker testing) -->
-        <dependency>
-            <groupId>org.testcontainers</groupId>
-            <artifactId>junit-jupiter</artifactId>
-            <version>${testcontainers.version}</version>
-            <scope>test</scope>
-        </dependency>
-
-        <!-- Swagger/OpenAPI Support -->
+        <!-- OpenAPI / Swagger parsing (code generator + AI test generator) -->
         <dependency>
             <groupId>io.swagger.parser.v3</groupId>
             <artifactId>swagger-parser</artifactId>
-            <version>2.1.16</version>
-        </dependency>
-        
-        <!-- HTTP Client for Postman Collection Import -->
-        <dependency>
-            <groupId>org.apache.httpcomponents.client5</groupId>
-            <artifactId>httpclient5</artifactId>
-            <version>5.2.1</version>
+            <version>${swagger-parser.version}</version>
         </dependency>
 
-        <!-- Lombok (explicitly added with Java 17 compatible version) -->
+        <!-- Optional AI features: Anthropic Java SDK (Claude). Only called when credentials are configured. -->
+        <dependency>
+            <groupId>com.anthropic</groupId>
+            <artifactId>anthropic-java</artifactId>
+            <version>${anthropic-java.version}</version>
+        </dependency>
+
+        <!-- Lombok -->
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
-            <version>1.18.30</version>
+            <version>${lombok.version}</version>
             <scope>provided</scope>
         </dependency>
     </dependencies>
 
     <build>
         <plugins>
-            <!-- Maven Compiler Plugin -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <version>${maven-enforcer.version}</version>
+                <executions>
+                    <execution>
+                        <id>enforce-toolchain</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <requireJavaVersion>
+                                    <version>[17,)</version>
+                                </requireJavaVersion>
+                                <requireMavenVersion>
+                                    <version>[3.9,)</version>
+                                </requireMavenVersion>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
-                <version>3.11.0</version>
+                <version>${maven-compiler.version}</version>
                 <configuration>
-                    <source>17</source>
-                    <target>17</target>
+                    <release>${maven.compiler.release}</release>
                     <encoding>UTF-8</encoding>
+                    <parameters>true</parameters>
                     <annotationProcessorPaths>
                         <path>
                             <groupId>org.projectlombok</groupId>
                             <artifactId>lombok</artifactId>
-                            <version>1.18.30</version>
+                            <version>${lombok.version}</version>
                         </path>
                     </annotationProcessorPaths>
-                    <compilerArgs>
-                        <arg>--add-opens=jdk.compiler/com.sun.tools.javac.processing=ALL-UNNAMED</arg>
-                    </compilerArgs>
                 </configuration>
             </plugin>
 
-            <!-- Maven Surefire Plugin for Unit Tests -->
+            <!--
+              Unit + API tests. Parallelism is handled by the JUnit Platform (see junit-platform.properties),
+              not by Surefire's TestNG-style <parallel> option, which JUnit ignores.
+            -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>${maven-surefire.version}</version>
                 <configuration>
-                    <parallel>methods</parallel>
-                    <threadCount>${parallel.threads}</threadCount>
                     <includes>
                         <include>**/*Test.java</include>
+                        <include>**/*Tests.java</include>
                     </includes>
+                    <excludes>
+                        <!-- Demo/debug classes and suite wrappers are not part of the regular run -->
+                        <exclude>**/tests/examples/**</exclude>
+                        <exclude>**/tests/debug/**</exclude>
+                        <exclude>**/tests/suites/**</exclude>
+                        <!-- These regenerate committed sources under src/test; run them on purpose with -Dtest=... -->
+                        <exclude>**/RegeneratePetStoreTest.java</exclude>
+                        <exclude>**/PetStoreSwaggerTest.java</exclude>
+                    </excludes>
+                    <groups>${groups}</groups>
+                    <excludedGroups>${excludedGroups}</excludedGroups>
                     <systemPropertyVariables>
                         <env>${env}</env>
                         <suite>${suite}</suite>
-                        <groovy.indy>false</groovy.indy>
-                        <groovy.target.indy>false</groovy.target.indy>
-                        <groovy.antlr4>false</groovy.antlr4>
+                        <allure.results.directory>${project.basedir}/allure-results</allure.results.directory>
                     </systemPropertyVariables>
-                    <argLine>-Xmx2048m -Xms512m --add-opens java.base/java.lang=ALL-UNNAMED --add-opens java.base/java.util=ALL-UNNAMED --add-opens java.base/java.lang.reflect=ALL-UNNAMED</argLine>
-                    <forkedProcessTimeoutInSeconds>300</forkedProcessTimeoutInSeconds>
-                    <forkedProcessExitTimeoutInSeconds>30</forkedProcessExitTimeoutInSeconds>
-                    <forkCount>1</forkCount>
-                    <reuseForks>true</reuseForks>
-                    <testFailureIgnore>false</testFailureIgnore>
-                    <printSummary>true</printSummary>
-                    <reportFormat>xml</reportFormat>
+                    <properties>
+                        <configurationParameters>
+                            junit.jupiter.execution.parallel.config.fixed.parallelism = ${parallel.threads}
+                        </configurationParameters>
+                    </properties>
+                    <argLine>-Xmx1536m -Dfile.encoding=UTF-8</argLine>
+                    <forkedProcessTimeoutInSeconds>900</forkedProcessTimeoutInSeconds>
+                    <trimStackTrace>false</trimStackTrace>
                 </configuration>
             </plugin>
 
-            <!-- Maven Failsafe Plugin for Integration Tests -->
+            <!-- Integration tests named *IT.java (optional). -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-failsafe-plugin</artifactId>
                 <version>${maven-failsafe.version}</version>
                 <configuration>
-                    <parallel>methods</parallel>
-                    <threadCount>${parallel.threads}</threadCount>
                     <includes>
                         <include>**/*IT.java</include>
                     </includes>
                     <systemPropertyVariables>
                         <env>${env}</env>
                         <suite>${suite}</suite>
-                        <groovy.indy>false</groovy.indy>
-                        <groovy.target.indy>false</groovy.target.indy>
-                        <groovy.antlr4>false</groovy.antlr4>
                     </systemPropertyVariables>
                 </configuration>
                 <executions>
@@ -269,35 +321,54 @@
                 </executions>
             </plugin>
 
-            <!-- Allure Reporting -->
+            <!-- Allure report: mvn allure:report  /  mvn allure:serve -->
             <plugin>
                 <groupId>io.qameta.allure</groupId>
                 <artifactId>allure-maven</artifactId>
-                <version>2.12.0</version>
+                <version>${allure-maven.version}</version>
                 <configuration>
-                    <reportVersion>${allure.version}</reportVersion>
+                    <reportVersion>${allure-commandline.version}</reportVersion>
                     <resultsDirectory>${project.basedir}/allure-results</resultsDirectory>
+                </configuration>
+            </plugin>
+
+            <!-- AI command line: mvn -q compile exec:java -Dexec.args="help" -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>${exec-maven.version}</version>
+                <configuration>
+                    <mainClass>com.api.automation.ai.AiCli</mainClass>
+                    <cleanupDaemonThreads>false</cleanupDaemonThreads>
+                </configuration>
+            </plugin>
+
+            <!-- mvn versions:display-dependency-updates lists newer stable library versions -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>versions-maven-plugin</artifactId>
+                <version>${versions-maven.version}</version>
+                <configuration>
+                    <ignoredVersions>.*-(alpha|beta|M|RC|rc)[0-9.-]*</ignoredVersions>
                 </configuration>
             </plugin>
         </plugins>
     </build>
 
     <profiles>
-        <!-- Environment Profiles -->
+        <!-- Environment profiles: -Pqa is the same as -Denv=qa -->
         <profile>
             <id>dev</id>
             <properties>
                 <env>dev</env>
             </properties>
         </profile>
-        
         <profile>
             <id>qa</id>
             <properties>
                 <env>qa</env>
             </properties>
         </profile>
-        
         <profile>
             <id>prod</id>
             <properties>
@@ -305,58 +376,40 @@
             </properties>
         </profile>
 
-        <!-- Test Suite Profiles -->
+        <!-- Fast, offline framework self-tests (no network, no API key) -->
+        <profile>
+            <id>unit</id>
+            <properties>
+                <groups>unit</groups>
+            </properties>
+        </profile>
+        <!-- Live API tests only -->
+        <profile>
+            <id>api</id>
+            <properties>
+                <excludedGroups>unit</excludedGroups>
+            </properties>
+        </profile>
         <profile>
             <id>smoke</id>
             <properties>
                 <suite>smoke</suite>
             </properties>
         </profile>
-        
         <profile>
             <id>regression</id>
             <properties>
                 <suite>regression</suite>
             </properties>
         </profile>
-        
-        <profile>
-            <id>auth</id>
-            <properties>
-                <suite>auth</suite>
-            </properties>
-        </profile>
-        
-        <!-- CI Environment Profile -->
+
+        <!-- CI: fewer threads, output to files -->
         <profile>
             <id>ci</id>
             <properties>
                 <maven.test.redirectTestOutputToFile>true</maven.test.redirectTestOutputToFile>
                 <parallel.threads>2</parallel.threads>
             </properties>
-            <build>
-                <plugins>
-                    <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-surefire-plugin</artifactId>
-                        <version>${maven-surefire.version}</version>
-                        <configuration>
-                            <parallel>methods</parallel>
-                            <threadCount>2</threadCount>
-                            <forkCount>1</forkCount>
-                            <reuseForks>false</reuseForks>
-                            <argLine>-Xmx1536m -Xms512m --add-opens java.base/java.lang=ALL-UNNAMED --add-opens java.base/java.util=ALL-UNNAMED --add-opens java.base/java.lang.reflect=ALL-UNNAMED -Dgroovy.indy=false -Dgroovy.target.indy=false -Dgroovy.antlr4=false -Dfile.encoding=UTF-8</argLine>
-                            <systemPropertyVariables>
-                                <env>${env}</env>
-                                <suite>${suite}</suite>
-                                <groovy.indy>false</groovy.indy>
-                                <groovy.target.indy>false</groovy.target.indy>
-                                <groovy.antlr4>false</groovy.antlr4>
-                            </systemPropertyVariables>
-                        </configuration>
-                    </plugin>
-                </plugins>
-            </build>
         </profile>
     </profiles>
 </project>
