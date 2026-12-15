@@ -1,5 +1,6 @@
 package com.api.automation.models.billpay;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.api.automation.models.billpay.enums.PaymentStatus;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -17,6 +18,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 @JsonInclude(JsonInclude.Include.NON_NULL)
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class Payment {
 
     @JsonProperty("id")

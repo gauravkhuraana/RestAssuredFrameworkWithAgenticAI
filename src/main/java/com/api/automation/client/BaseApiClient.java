@@ -6,8 +6,6 @@ import com.api.automation.config.RestAssuredConfig;
 import com.api.automation.retry.RetryHandler;
 import com.api.automation.utils.JsonUtils;
 import io.restassured.RestAssured;
-import io.restassured.builder.RequestSpecBuilder;
-import io.restassured.filter.log.LogDetail;
 import io.restassured.http.ContentType;
 import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
@@ -16,366 +14,254 @@ import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.util.Map;
+import java.util.function.Function;
 
 /**
- * Thread-Safe Base API client with common HTTP operations
- * Each instance maintains its own isolated RequestSpecification
+ * Base class for API service objects ({@code UserService}, {@code OrderService}, ...).
+ *
+ * <h2>Parallel safety</h2>
+ * A service instance can be shared by tests running on many threads at once. Everything set with the
+ * fluent {@code with...} methods (auth, headers, query/path params, body) belongs to the <em>next request
+ * made on the current thread only</em>: it lives in a {@link ThreadLocal} and is cleared after the request
+ * runs, so values never leak into other requests or other threads.
+ *
+ * <p>Settings that should apply to every request of an instance (for example a default auth scheme)
+ * go into the shared base spec with {@link #withDefaultAuth(AuthHandler.AuthType)} or
+ * {@link #customizeBaseSpec(Function)}; call those while setting the instance up, before it is shared.
+ *
+ * <pre>{@code
+ * public class OrderService extends BaseApiClient {
+ *     public Response getOrder(String id) {
+ *         return withAuth(AuthHandler.AuthType.BEARER).withPathParam("id", id).get("/orders/{id}");
+ *     }
+ * }
+ * }</pre>
  */
 public class BaseApiClient {
     protected static final Logger logger = LoggerFactory.getLogger(BaseApiClient.class);
-    protected static final ConfigManager config;
-    
-    static {
-        try {
-            config = ConfigManager.getInstance();
-            logger.debug("ConfigManager initialized successfully");
-        } catch (Exception e) {
-            logger.error("Failed to initialize ConfigManager", e);
-            throw new RuntimeException("Failed to initialize ConfigManager", e);
-        }
-    }
-    
-    // Use ThreadLocal to ensure complete isolation between parallel tests
-    private final RequestSpecBuilder specBuilder;
-    protected RequestSpecification requestSpec;
+    protected static final ConfigManager config = ConfigManager.getInstance();
 
+    private volatile RequestSpecification baseSpec;
+    private final ThreadLocal<RequestSpecification> pending = new ThreadLocal<>();
+
+    /** Uses {@code base.url} and the other settings from the current environment's configuration. */
     public BaseApiClient() {
-        try {
-            // Create a completely new request specification builder for isolation
-            this.specBuilder = new RequestSpecBuilder()
-                .setContentType(ContentType.JSON)
-                .setAccept(ContentType.JSON)
-                .addHeader("User-Agent", "API-Automation-Framework/1.0")
-                .log(LogDetail.ALL);
-            
-            // Set base URI directly in the specification
-            if (config != null) {
-                String baseUrl = config.getBaseUrl();
-                if (baseUrl != null && !baseUrl.isEmpty()) {
-                    this.specBuilder.setBaseUri(baseUrl);
-                    logger.debug("BaseApiClient initialized with base URI: {}", baseUrl);
-                } else {
-                    logger.warn("Base URL is null or empty");
-                }
-            } else {
-                logger.error("ConfigManager is null");
-            }
-            
-            // Build the request spec
-            this.requestSpec = this.specBuilder.build();
-        } catch (Exception e) {
-            logger.error("Error initializing BaseApiClient: {}", e.getMessage(), e);
-            throw new RuntimeException("Failed to initialize BaseApiClient", e);
+        this(RestAssuredConfig.baseRequestSpec());
+    }
+
+    /** Uses a different base URL, e.g. for a second service in the same test run. */
+    public BaseApiClient(String baseUrl) {
+        this(RestAssuredConfig.baseRequestSpec(baseUrl));
+    }
+
+    /** Uses a fully custom base specification. */
+    public BaseApiClient(RequestSpecification baseSpec) {
+        if (baseSpec == null) {
+            throw new IllegalArgumentException("baseSpec must not be null");
         }
+        this.baseSpec = baseSpec;
     }
 
-    public BaseApiClient(RequestSpecification requestSpec) {
-        this.specBuilder = null;
-        this.requestSpec = requestSpec;
-    }
-
-    /**
-     * Create an authenticated API client with fresh isolated spec
-     */
+    /** A client that sends the configured auth ({@code auth.type}) on every request. */
     public static BaseApiClient withAuthentication() {
         BaseApiClient client = new BaseApiClient();
-        return client.withAuth(AuthHandler.AuthType.BEARER);
+        return client.withDefaultAuth(AuthHandler.AuthType.fromConfig(config.getAuthType()));
     }
 
-    /**
-     * Set authentication for the request
-     */
-    public BaseApiClient withAuth(AuthHandler.AuthType authType) {
-        this.requestSpec = AuthHandler.applyAuth(this.requestSpec, authType);
+    // ------------------------------------------------------------------ instance-wide settings
+
+    /** Applies auth to every request this instance makes. Call during setup, before sharing the instance. */
+    public BaseApiClient withDefaultAuth(AuthHandler.AuthType authType) {
+        return customizeBaseSpec(spec -> AuthHandler.applyAuth(spec, authType));
+    }
+
+    /** Changes the shared base spec. Call during setup, before sharing the instance across threads. */
+    public synchronized BaseApiClient customizeBaseSpec(Function<RequestSpecification, RequestSpecification> customizer) {
+        RequestSpecification copy = RestAssured.given().spec(baseSpec);
+        this.baseSpec = customizer.apply(copy);
         return this;
     }
 
-    /**
-     * Set custom headers
-     */
+    // ------------------------------------------------------------------ per-request settings
+
+    /** Multipart requests need a multipart content type instead of the JSON default. */
+    private RequestSpecification multipartRequest() {
+        return request().contentType("multipart/form-data");
+    }
+
+    /** The specification being built for the next request on this thread. */
+    protected RequestSpecification request() {
+        RequestSpecification spec = pending.get();
+        if (spec == null) {
+            spec = RestAssured.given().spec(baseSpec);
+            pending.set(spec);
+        }
+        return spec;
+    }
+
+    public BaseApiClient withAuth(AuthHandler.AuthType authType) {
+        AuthHandler.applyAuth(request(), authType);
+        return this;
+    }
+
     public BaseApiClient withHeaders(Map<String, String> headers) {
         if (headers != null && !headers.isEmpty()) {
-            this.requestSpec.headers(headers);
+            request().headers(headers);
         }
         return this;
     }
 
-    /**
-     * Set single header
-     */
     public BaseApiClient withHeader(String name, String value) {
-        this.requestSpec.header(name, value);
+        request().header(name, value);
         return this;
     }
 
-    /**
-     * Set content type
-     */
     public BaseApiClient withContentType(ContentType contentType) {
-        this.requestSpec.contentType(contentType);
+        request().contentType(contentType);
         return this;
     }
 
-    /**
-     * Set request body as string
-     */
     public BaseApiClient withBody(String body) {
-        this.requestSpec.body(body);
+        request().body(body);
         return this;
     }
 
-    /**
-     * Set request body as object (will be serialized to JSON)
-     */
+    /** Serialises the object to JSON with the framework's Jackson settings. */
     public BaseApiClient withBody(Object body) {
-        String jsonBody = JsonUtils.objectToJson(body);
-        this.requestSpec.body(jsonBody);
+        request().body(JsonUtils.objectToJson(body));
         return this;
     }
 
-    /**
-     * Set query parameters
-     */
-    public BaseApiClient withQueryParams(Map<String, Object> queryParams) {
+    public BaseApiClient withQueryParams(Map<String, ?> queryParams) {
         if (queryParams != null && !queryParams.isEmpty()) {
-            this.requestSpec.queryParams(queryParams);
+            request().queryParams(queryParams);
         }
         return this;
     }
 
-    /**
-     * Set single query parameter
-     */
     public BaseApiClient withQueryParam(String name, Object value) {
-        this.requestSpec.queryParam(name, value);
+        request().queryParam(name, value);
         return this;
     }
 
-    /**
-     * Set path parameters
-     */
-    public BaseApiClient withPathParams(Map<String, Object> pathParams) {
+    public BaseApiClient withPathParams(Map<String, ?> pathParams) {
         if (pathParams != null && !pathParams.isEmpty()) {
-            this.requestSpec.pathParams(pathParams);
+            request().pathParams(pathParams);
         }
         return this;
     }
 
-    /**
-     * Set single path parameter
-     */
     public BaseApiClient withPathParam(String name, Object value) {
-        this.requestSpec.pathParam(name, value);
+        request().pathParam(name, value);
         return this;
     }
 
-    /**
-     * Set multipart file for upload
-     */
     public BaseApiClient withMultiPart(String controlName, File file) {
-        this.requestSpec.multiPart(controlName, file);
+        multipartRequest().multiPart(controlName, file);
         return this;
     }
 
-    /**
-     * Set multipart file for upload with custom content type
-     */
     public BaseApiClient withMultiPart(String controlName, File file, String mimeType) {
-        this.requestSpec.multiPart(controlName, file, mimeType);
+        multipartRequest().multiPart(controlName, file, mimeType);
         return this;
     }
 
-    /**
-     * Set multipart file for upload with filename
-     */
     public BaseApiClient withMultiPart(String controlName, String fileName, byte[] content, String mimeType) {
-        this.requestSpec.multiPart(controlName, fileName, content, mimeType);
+        multipartRequest().multiPart(controlName, fileName, content, mimeType);
         return this;
     }
 
-    /**
-     * Set multiple files for upload
-     */
     public BaseApiClient withMultiParts(String controlName, File... files) {
         for (File file : files) {
-            this.requestSpec.multiPart(controlName, file);
+            multipartRequest().multiPart(controlName, file);
         }
         return this;
     }
 
-    /**
-     * Set form parameter (for multipart requests)
-     */
     public BaseApiClient withFormParam(String name, Object value) {
-        this.requestSpec.formParam(name, value);
+        request().formParam(name, value);
         return this;
     }
 
-    /**
-     * Set multiple form parameters
-     */
-    public BaseApiClient withFormParams(Map<String, Object> formParams) {
+    public BaseApiClient withFormParams(Map<String, ?> formParams) {
         if (formParams != null && !formParams.isEmpty()) {
-            this.requestSpec.formParams(formParams);
+            request().formParams(formParams);
         }
         return this;
     }
 
-    /**
-     * Execute GET request
-     */
+    // ------------------------------------------------------------------ HTTP verbs
+
     public Response get(String endpoint) {
+        return execute("GET", endpoint, spec -> spec.when().get(endpoint));
+    }
+
+    public Response post(String endpoint) {
+        return execute("POST", endpoint, spec -> spec.when().post(endpoint));
+    }
+
+    public Response put(String endpoint) {
+        return execute("PUT", endpoint, spec -> spec.when().put(endpoint));
+    }
+
+    public Response patch(String endpoint) {
+        return execute("PATCH", endpoint, spec -> spec.when().patch(endpoint));
+    }
+
+    public Response delete(String endpoint) {
+        return execute("DELETE", endpoint, spec -> spec.when().delete(endpoint));
+    }
+
+    public Response head(String endpoint) {
+        return execute("HEAD", endpoint, spec -> spec.when().head(endpoint));
+    }
+
+    public Response options(String endpoint) {
+        return execute("OPTIONS", endpoint, spec -> spec.when().options(endpoint));
+    }
+
+    private Response execute(String method, String endpoint, Function<RequestSpecification, Response> call) {
         if (endpoint == null) {
             throw new IllegalArgumentException("Endpoint cannot be null");
         }
-        
-        logger.info("Executing GET request to: {}", endpoint);
-        
-        // Validate that requestSpec is properly initialized
-        if (requestSpec == null) {
-            logger.error("Request specification is null - configuration may not be properly initialized");
-            throw new RuntimeException("Request specification is null - BaseApiClient not properly initialized");
-        }
-        
+        RequestSpecification spec = request();
+        pending.remove(); // the next request on this thread starts clean, even if this one fails
+        logger.info("{} {}", method, endpoint);
         try {
-            return RetryHandler.executeWithRetry(() -> {
-                try {
-                    return RestAssured.given()
-                        .spec(requestSpec)
-                        .when()
-                        .get(endpoint);
-                } catch (Exception e) {
-                    logger.debug("Exception during GET request execution: {}", e.getMessage());
-                    throw e;
-                }
-            });
-        } catch (Exception e) {
-            logger.error("GET request failed for endpoint: {} - Error: {}", endpoint, e.getMessage(), e);
-            throw new RuntimeException("GET request failed for endpoint: " + endpoint + " - " + e.getMessage(), e);
+            return RetryHandler.executeWithRetry(() -> call.apply(spec));
+        } catch (RuntimeException e) {
+            logger.error("{} {} failed: {}", method, endpoint, e.getMessage());
+            throw new ApiRequestException(method + " " + endpoint + " failed: " + e.getMessage(), e);
         }
     }
 
-    /**
-     * Execute POST request
-     */
-    public Response post(String endpoint) {
-        logger.info("Executing POST request to: {}", endpoint);
-        try {
-            return RetryHandler.executeWithRetry(() -> 
-                RestAssured.given()
-                    .spec(requestSpec)
-                    .when()
-                    .post(endpoint)
-            );
-        } catch (Exception e) {
-            logger.error("POST request failed for endpoint: {}", endpoint, e);
-            throw new RuntimeException("POST request failed: " + e.getMessage(), e);
-        }
-    }
+    // ------------------------------------------------------------------ misc
 
-    /**
-     * Execute PUT request
-     */
-    public Response put(String endpoint) {
-        logger.info("Executing PUT request to: {}", endpoint);
-        try {
-            return RetryHandler.executeWithRetry(() -> 
-                RestAssured.given()
-                    .spec(requestSpec)
-                    .when()
-                    .put(endpoint)
-            );
-        } catch (Exception e) {
-            logger.error("PUT request failed for endpoint: {}", endpoint, e);
-            throw new RuntimeException("PUT request failed: " + e.getMessage(), e);
-        }
-    }
-
-    /**
-     * Execute PATCH request
-     */
-    public Response patch(String endpoint) {
-        logger.info("Executing PATCH request to: {}", endpoint);
-        try {
-            return RetryHandler.executeWithRetry(() -> 
-                RestAssured.given()
-                    .spec(requestSpec)
-                    .when()
-                    .patch(endpoint)
-            );
-        } catch (Exception e) {
-            logger.error("PATCH request failed for endpoint: {}", endpoint, e);
-            throw new RuntimeException("PATCH request failed: " + e.getMessage(), e);
-        }
-    }
-
-    /**
-     * Execute DELETE request
-     */
-    public Response delete(String endpoint) {
-        logger.info("Executing DELETE request to: {}", endpoint);
-        return RetryHandler.executeWithRetry(() -> 
-            RestAssured.given()
-                .spec(requestSpec)
-                .when()
-                .delete(endpoint)
-        );
-    }
-
-    /**
-     * Execute HEAD request
-     */
-    public Response head(String endpoint) {
-        logger.info("Executing HEAD request to: {}", endpoint);
-        return RetryHandler.executeWithRetry(() -> 
-            RestAssured.given()
-                .spec(requestSpec)
-                .when()
-                .head(endpoint)
-        );
-    }
-
-    /**
-     * Execute OPTIONS request
-     */
-    public Response options(String endpoint) {
-        logger.info("Executing OPTIONS request to: {}", endpoint);
-        return RetryHandler.executeWithRetry(() -> requestSpec.options(endpoint));
-    }
-
-    /**
-     * Get a new instance with fresh request specification
-     */
+    /** A new instance with the default configuration. */
     public BaseApiClient fresh() {
         return new BaseApiClient();
     }
 
-    /**
-     * Reset the request specification
-     */
+    /** Drops anything set with {@code with...} on this thread that has not been sent yet. */
     public BaseApiClient reset() {
-        RequestSpecification baseSpec = RestAssuredConfig.getDefaultRequestSpec();
-        
-        if (config != null) {
-            String baseUrl = config.getBaseUrl();
-            if (baseUrl != null && !baseUrl.isEmpty()) {
-                this.requestSpec = new RequestSpecBuilder()
-                    .addRequestSpecification(baseSpec)
-                    .setBaseUri(baseUrl)
-                    .build();
-            } else {
-                this.requestSpec = baseSpec;
-            }
-        } else {
-            this.requestSpec = baseSpec;
-        }
+        pending.remove();
         return this;
     }
 
     /**
-     * Get the current request specification (for advanced usage)
+     * Hands over the specification built so far on this thread (for code that calls
+     * {@code .when().get(...)} itself). The next request on this thread starts clean.
      */
     public RequestSpecification getRequestSpec() {
-        return requestSpec;
+        RequestSpecification spec = request();
+        pending.remove();
+        return spec;
+    }
+
+    /** Thrown when a request cannot be executed (connection errors, timeouts). HTTP error codes are not exceptions. */
+    public static class ApiRequestException extends RuntimeException {
+        public ApiRequestException(String message, Throwable cause) {
+            super(message, cause);
+        }
     }
 }

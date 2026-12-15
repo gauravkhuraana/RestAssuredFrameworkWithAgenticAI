@@ -38,13 +38,44 @@ The report is automatically updated on every push to the main branch via GitHub 
 
 ---
 
-A modern, scalable, and modular API automation framework built with Java 17, REST Assured, and JUnit 5. This framework provides comprehensive API testing capabilities with support for multiple environments, authentication methods, reporting, and CI/CD integration.
+A modern, scalable, and modular API automation framework built with Java 17+, REST Assured 7 and JUnit 6, with optional AI features powered by Claude. It supports multiple environments, authentication methods, parallel execution, rich reporting and CI/CD out of the box.
 
-![Java](https://img.shields.io/badge/Java-17-orange)
-![REST Assured](https://img.shields.io/badge/REST%20Assured-5.3.2-green)
-![JUnit](https://img.shields.io/badge/JUnit-5.10.0-blue)
-![Maven](https://img.shields.io/badge/Maven-3.x-red)
+![Java](https://img.shields.io/badge/Java-17%20%7C%2021%20%7C%2025-orange)
+![REST Assured](https://img.shields.io/badge/REST%20Assured-7.0.0-green)
+![JUnit](https://img.shields.io/badge/JUnit-6.1.3-blue)
+![Allure](https://img.shields.io/badge/Allure-3.2.0-yellow)
+![Maven](https://img.shields.io/badge/Maven-3.9%2B-red)
 ![Docker](https://img.shields.io/badge/Docker-Supported-blue)
+
+## 📦 Use it in your own project
+
+**Start here: [USING_IN_YOUR_PROJECT.md](USING_IN_YOUR_PROJECT.md)**. It covers prerequisites, template vs. dependency,
+pointing the framework at your API (base URLs, auth, environments, secrets), writing a first test, running locally and
+in CI, enabling the AI features, and extending the framework.
+
+Quick start:
+
+```bash
+mvn test -Punit                 # offline self-check: no network, no API key
+mvn test -Papi                  # API tests against the dev environment (the free practice API)
+mvn test -Denv=qa -Dgroups=smoke
+mvn allure:serve                # open the Allure report
+```
+
+## 🤖 AI Features (optional)
+
+All AI features are optional: the framework builds and runs without an API key. They switch on when Anthropic
+credentials are present (`ANTHROPIC_API_KEY` or `ant auth login`) and default to the `claude-opus-5-5` model.
+
+| Feature | Command | Without an API key |
+|---|---|---|
+| **Failure triage**: groups failed tests, classifies them (product bug, test bug, data, environment, auth) and explains root causes using the recorded HTTP traffic | `mvn -q compile exec:java -Dexec.args="triage --print"` | Heuristic triage report |
+| **Test generation from OpenAPI/Swagger**: one service + one JUnit test class per tag, following this framework's conventions | `mvn -q compile exec:java -Dexec.args="generate-tests --spec <file-or-url> --tag <tag>"` | Writes ready-to-paste prompts |
+| **Test data generation**: realistic or edge-case JSON mapped onto your POJOs | `mvn -q compile exec:java -Dexec.args="generate-data --class <FQCN> --count 5"` | Not available |
+| **Coding-agent instructions** for Claude Code, Copilot and others | [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md), [.github/copilot-instructions.md](.github/copilot-instructions.md) | Always on |
+
+The LLM provider is pluggable (`ai.provider`), and prompts are editable Markdown files in `src/main/resources/ai/prompts/`.
+In CI, the triage report is added to the GitHub Actions job summary.
 
 ## 🚀 Features
 
@@ -91,10 +122,9 @@ src/
 ```
 
 ### ✅ Environment Configuration
-- **Properties-based** configuration (dev, qa, prod)
-- **Environment variables** support
-- Dynamic configuration loading
-- Secure credential management
+- **Layered** configuration: `-D` system property → environment variable → `config/local.properties` → `config/<env>.properties` → `config/default.properties`
+- Any key can be overridden by an env var (`base.url` → `BASE_URL`); `${SECRET}` / `${SECRET:default}` placeholders keep secrets out of git
+- Clear error messages for missing required values
 
 ### ✅ CI/CD Integration
 - **GitHub Actions** workflow
@@ -124,10 +154,10 @@ src/
 - Failure analysis and reporting
 
 ### ✅ Parallel Execution
-- JUnit 5 parallel execution
-- Maven Surefire configuration
-- Thread-safe implementations
-- Configurable thread counts
+- Test classes run in parallel; methods inside a class keep their order
+- Service objects are thread-safe: per-request settings (`withAuth`, `withQueryParam`, `withBody`...) never leak between requests or threads
+- No REST Assured global state is mutated per test
+- Thread count via `-Dparallel.threads=N`
 
 ### ✅ Docker Support
 - **Dockerfile** for containerized execution
@@ -308,8 +338,8 @@ Try extending the E2E tests with these exercises:
 
 ## 📋 Prerequisites
 
-- **Java 17** or higher
-- **Maven 3.6+**
+- **Java 17** or higher (CI runs 17, 21 and 25)
+- **Maven 3.9+**
 - **Docker** (optional, for containerized execution)
 - **Git** for version control
 
@@ -327,17 +357,16 @@ mvn clean install
 ```
 
 ### 3. Configure Environment
-Create environment-specific configuration files in `src/main/resources/config/`:
-- `dev.properties`
-- `qa.properties`
-- `prod.properties`
+Environment files live in `src/main/resources/config/` (`default.properties` plus `dev`, `qa`, `prod`).
+Select one with `-Denv=qa`. See [USING_IN_YOUR_PROJECT.md](USING_IN_YOUR_PROJECT.md#3-point-it-at-your-api) for all options.
 
 ### 4. Set Environment Variables (Optional)
+Secrets are referenced as `${VAR}` in the properties files and supplied as environment variables
+(see [.env.example](.env.example)):
 ```bash
-export API_TOKEN="your_bearer_token"
-export API_USERNAME="your_username"
-export API_PASSWORD="your_password"
-export API_KEY="your_api_key"
+export QA_BASE_URL="https://qa.api.example.com"
+export QA_API_TOKEN="your_bearer_token"
+export ANTHROPIC_API_KEY="..."   # optional, enables AI features
 ```
 
 ## 🏃‍♂️ Running Tests
